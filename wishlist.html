@@ -27,6 +27,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .hint{font-size:.9rem;color:#5b5240;margin:6px 0 0}
 .err{color:#b3172d;font-weight:700;min-height:1.4em;margin:8px 0 0}
 .hide{display:none}
+.mine{outline:3px solid var(--gold)}
+.mine button{margin-top:10px;padding:8px 16px;background:var(--gold);color:var(--ink)}
+.linkbtn{background:none;color:var(--gold);padding:0;text-decoration:underline;border-radius:0}
 .who h3{font-family:'Fraunces',serif;margin:0 0 6px}
 .who ul{margin:0;padding-left:20px}
 .who p{margin:8px 0 0;color:#5b5240;font-size:.9rem}
@@ -45,18 +48,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
     <label for="notes">Sizes, favorite color, or allergies (optional)</label>
     <input id="notes" maxlength="120" placeholder="e.g. Size M, loves blue, no peanuts">
     <p class="err" id="err" role="alert"></p>
-    <button id="make">Save my wishlist</button>
+    <button id="make">Save my wishlist</button> <button id="cancel" class="hide" style="background:transparent;color:var(--ink);border:2px solid #d9c9a3">Cancel</button>
   </section>
 
-  <section id="done" class="card hide">
-    <h2>Your wishlist is saved!</h2>
-    <p>Everyone can see it in the list below, including your Santa. Want to change something? Send it again with the same name and it will replace the old one.</p>
-    <p><button id="edit" style="background:transparent;color:var(--ink);border:2px solid #d9c9a3">Edit wishlist</button></p>
-  </section>
-  <section>
+  <section id="listSec" class="hide">
     <h2>Everyone’s wishlists</h2>
+    <p class="lead" id="saved"></p>
     <p class="lead" id="count"></p>
     <div id="all"></div>
+    <p class="lead">Not you? <button class="linkbtn" id="other">Add another wishlist</button></p>
   </section>
 </main>
 <script>
@@ -69,6 +69,10 @@ for (let i = 1; i <= 5; i++) {
   d.innerHTML = `<span>${i}</span><input maxlength="80" aria-label="Gift idea ${i}" placeholder="${i === 1 ? 'e.g. Wireless earbuds' : ''}">`;
   $('wishes').appendChild(d);
 }
+let me = '', mine = null;
+try { me = localStorage.getItem('bunutanMe') || ''; } catch {}
+const showForm = () => { $('listSec').classList.add('hide'); $('form').classList.remove('hide'); $('cancel').classList.toggle('hide', !me); };
+const showList = () => { $('form').classList.add('hide'); $('listSec').classList.remove('hide'); };
 $('make').onclick = async () => {
   const n = $('name').value.trim().replace(/\s+/g, ' ');
   const w = [...$('wishes').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
@@ -81,7 +85,9 @@ $('make').onclick = async () => {
       name: {stringValue: n}, notes: {stringValue: $('notes').value.trim()},
       wishes: {arrayValue: {values: w.map(v => ({stringValue: v}))}}}})});
     if (!r.ok) throw new Error(r.status);
-    $('form').classList.add('hide'); $('done').classList.remove('hide'); loadAll();
+    me = n; try { localStorage.setItem('bunutanMe', n); } catch {}
+    $('saved').textContent = 'Saved! Everyone can now see your wishlist.';
+    showList(); loadAll();
   } catch { $('err').textContent = 'Could not save. Check your internet and try again.'; }
   $('make').disabled = false; $('make').textContent = 'Save my wishlist';
 };
@@ -93,22 +99,39 @@ async function loadAll(){
     if (!r.ok) throw new Error(r.status);
     const docs = ((await r.json()).documents || []).map(d => d.fields || {})
       .sort((a, b) => ((a.name || {}).stringValue || '').localeCompare((b.name || {}).stringValue || ''));
-    box.innerHTML = '';
-    $('count').textContent = docs.length ? '' : 'No wishlists yet. Be the first!';
+    box.innerHTML = ''; mine = null;
+    $('count').textContent = docs.length ? '' : 'No wishlists yet.';
     docs.forEach(f => {
+      const name = (f.name || {}).stringValue || '';
+      const wl = (((f.wishes || {}).arrayValue || {}).values || []).map(v => v.stringValue);
+      const x = (f.notes || {}).stringValue || '';
       const card = document.createElement('div'); card.className = 'card who';
-      const h = document.createElement('h3'); h.textContent = (f.name || {}).stringValue || '';
+      const h = document.createElement('h3'); h.textContent = name;
       const ul = document.createElement('ul');
-      (((f.wishes || {}).arrayValue || {}).values || []).forEach(v => { const li = document.createElement('li'); li.textContent = v.stringValue; ul.appendChild(li); });
+      wl.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
       card.append(h, ul);
-      const x = (f.notes || {}).stringValue;
       if (x) { const n = document.createElement('p'); n.textContent = 'Note: ' + x; card.appendChild(n); }
+      if (me && name.toLowerCase() === me.toLowerCase()) {
+        card.classList.add('mine'); mine = {name, wl, x};
+        const b = document.createElement('button'); b.textContent = 'Edit my wishlist'; b.onclick = editMine; card.appendChild(b);
+      }
       box.appendChild(card);
     });
   } catch { $('count').textContent = 'Could not load the wishlists. Refresh to try again.'; }
 }
-loadAll();
-$('edit').onclick = () => { $('done').classList.add('hide'); $('form').classList.remove('hide'); };
+function editMine(){
+  if (!mine) return;
+  $('name').value = mine.name; $('notes').value = mine.x;
+  [...$('wishes').querySelectorAll('input')].forEach((el, i) => el.value = mine.wl[i] || '');
+  showForm();
+}
+$('cancel').onclick = showList;
+$('other').onclick = () => {
+  me = ''; try { localStorage.removeItem('bunutanMe'); } catch {}
+  $('name').value = ''; $('notes').value = ''; $('wishes').querySelectorAll('input').forEach(el => el.value = '');
+  $('saved').textContent = ''; showForm();
+};
+if (me) { showList(); loadAll(); }
 </script>
 </body>
 </html>
