@@ -27,6 +27,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .hint{font-size:.9rem;color:#5b5240;margin:6px 0 0}
 .err{color:#b3172d;font-weight:700;min-height:1.4em;margin:8px 0 0}
 .hide{display:none}
+.who h3{font-family:'Fraunces',serif;margin:0 0 6px}
+.who ul{margin:0;padding-left:20px}
+.who p{margin:8px 0 0;color:#5b5240;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -47,8 +50,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 
   <section id="done" class="card hide">
     <h2>Your wishlist is saved!</h2>
-    <p>Your Santa will see it when they reveal their bunutan. Want to change something? Send it again with the same name and it will replace the old one.</p>
+    <p>Everyone can see it in the list below, including your Santa. Want to change something? Send it again with the same name and it will replace the old one.</p>
     <p><button id="edit" style="background:transparent;color:var(--ink);border:2px solid #d9c9a3">Edit wishlist</button></p>
+  </section>
+  <section>
+    <h2>Everyone’s wishlists</h2>
+    <p class="lead" id="count"></p>
+    <div id="all"></div>
   </section>
 </main>
 <script>
@@ -73,10 +81,33 @@ $('make').onclick = async () => {
       name: {stringValue: n}, notes: {stringValue: $('notes').value.trim()},
       wishes: {arrayValue: {values: w.map(v => ({stringValue: v}))}}}})});
     if (!r.ok) throw new Error(r.status);
-    $('form').classList.add('hide'); $('done').classList.remove('hide');
+    $('form').classList.add('hide'); $('done').classList.remove('hide'); loadAll();
   } catch { $('err').textContent = 'Could not save. Check your internet and try again.'; }
   $('make').disabled = false; $('make').textContent = 'Save my wishlist';
 };
+async function loadAll(){
+  if (!cfg.projectId || !cfg.apiKey) return;
+  const box = $('all'); $('count').textContent = 'Loading…';
+  try {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/wishlists?pageSize=200&key=${cfg.apiKey}`);
+    if (!r.ok) throw new Error(r.status);
+    const docs = ((await r.json()).documents || []).map(d => d.fields || {})
+      .sort((a, b) => ((a.name || {}).stringValue || '').localeCompare((b.name || {}).stringValue || ''));
+    box.innerHTML = '';
+    $('count').textContent = docs.length ? '' : 'No wishlists yet. Be the first!';
+    docs.forEach(f => {
+      const card = document.createElement('div'); card.className = 'card who';
+      const h = document.createElement('h3'); h.textContent = (f.name || {}).stringValue || '';
+      const ul = document.createElement('ul');
+      (((f.wishes || {}).arrayValue || {}).values || []).forEach(v => { const li = document.createElement('li'); li.textContent = v.stringValue; ul.appendChild(li); });
+      card.append(h, ul);
+      const x = (f.notes || {}).stringValue;
+      if (x) { const n = document.createElement('p'); n.textContent = 'Note: ' + x; card.appendChild(n); }
+      box.appendChild(card);
+    });
+  } catch { $('count').textContent = 'Could not load the wishlists. Refresh to try again.'; }
+}
+loadAll();
 $('edit').onclick = () => { $('done').classList.add('hide'); $('form').classList.remove('hide'); };
 </script>
 </body>
