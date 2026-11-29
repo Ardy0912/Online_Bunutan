@@ -40,11 +40,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px soli
   font-family:'Fraunces',serif;font-weight:800;font-size:clamp(1.8rem,8vw,2.6rem);cursor:pointer;min-width:70%}
 .gift.hidden{background:repeating-linear-gradient(45deg,var(--red),var(--red) 14px,#b72439 14px,#b72439 28px);color:#fff;font-size:1.2rem}
 .meta{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;color:#5b5240;font-weight:700}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
 .hide{display:none}
 small.foot{display:block;text-align:center;color:#bfb394;margin-top:24px}
 </style>
 </head>
 <body>
+<canvas id="fx" aria-hidden="true"></canvas>
 <main>
   <svg class="parol" viewBox="0 0 100 100" aria-hidden="true">
     <line x1="50" y1="0" x2="50" y2="14" stroke="#f2b134" stroke-width="3"/>
@@ -141,6 +143,33 @@ async function copy(text){
   catch { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
 }
 
+let burstId = 0;
+function burst(el){
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const id = ++burstId, c = $('fx'), ctx = c.getContext('2d'), dpr = window.devicePixelRatio || 1;
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr; ctx.scale(dpr, dpr);
+  const r = el.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+  const colors = ['#f2b134', '#d8344a', '#fff6e2', '#2e9e6b', '#5bc0eb'];
+  const ps = Array.from({length: 160}, () => {
+    const a = Math.random() * Math.PI * 2, sp = 4 + Math.random() * 9;
+    return {x: ox, y: oy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 5, w: 6 + Math.random() * 6, h: 4 + Math.random() * 5,
+      rot: Math.random() * 6.28, vr: (Math.random() - .5) * .4, c: colors[Math.random() * colors.length | 0]};
+  });
+  const start = performance.now();
+  (function frame(now){
+    if (id !== burstId) return;
+    const t = now - start;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (t > 2800) return;
+    ps.forEach(p => {
+      p.vy += .22; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - t / 2800); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+    });
+    requestAnimationFrame(frame);
+  })(start);
+}
+
 function show(){
   const m = location.hash.match(/^#r=(.+)$/);
   if (!m) return;
@@ -149,7 +178,7 @@ function show(){
     $('setup').classList.add('hide'); $('view').classList.remove('hide');
     $('hi').textContent = `Hi, ${o.g}!`;
     const g = $('gift');
-    const flip = () => { g.textContent = o.r; g.classList.remove('hidden'); };
+    const flip = () => { g.textContent = o.r; g.classList.remove('hidden'); burst(g); };
     g.onclick = flip; g.onkeydown = e => { if (e.key==='Enter'||e.key===' ') flip(); };
     $('meta').innerHTML = '';
     [o.b && 'Budget: ' + o.b, o.d && 'Date: ' + o.d].filter(Boolean).forEach(t => {
