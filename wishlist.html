@@ -23,6 +23,8 @@ input,textarea{width:100%;font:inherit;padding:10px 12px;border:2px solid #d9c9a
 .wc{flex:1;display:flex;flex-direction:column;gap:4px}
 .wc .link{font-size:.9rem;padding:6px 10px}
 .who a{color:#b3172d;font-weight:700}
+.rm{background:transparent;color:#b3172d;padding:6px 8px;font-size:1rem}
+.addrow{margin:2px 0 6px}
 .wish span{font-family:'Fraunces',serif;font-weight:800;color:var(--red);width:1.4em;text-align:center;padding-top:8px}
 button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;cursor:pointer;background:var(--red);color:#fff}
 button.alt{background:var(--gold);color:var(--ink)}
@@ -41,14 +43,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 <body>
 <main>
   <h1>My Christmas Wishlist</h1>
-  <p class="lead">Tell your Santa what you’d love to get. Add up to 5 gift ideas.</p>
+  <p class="lead">Tell your Santa what you’d love to get. Add up to 3 gift ideas.</p>
 
   <section id="form" class="card">
     <label for="name">Your name (same as in the bunutan list)</label>
     <input id="name" maxlength="40" autocomplete="name">
     <label>Gift ideas</label>
     <div id="wishes"></div>
-    <p class="hint">Links are optional. Paste a Shopee, TikTok Shop, or Shein link so your Santa gets the exact item.</p>
+    <p class="addrow"><button type="button" class="alt" id="addIdea">+ Add another idea</button></p>
+    <p class="hint">Links are optional. Paste a Shopee, TikTok Shop, or Shein link so your Santa gets the exact item. You can add up to 3 links per item, separated by a space.</p>
     <label for="notes">Sizes, favorite color, or allergies (optional)</label>
     <input id="notes" maxlength="120" placeholder="e.g. Size M, loves blue, no peanuts">
     <p class="err" id="err" role="alert"></p>
@@ -68,11 +71,45 @@ const $ = id => document.getElementById(id);
 const cfg = window.BUNUTAN_FIREBASE || {};
 const wid = n => btoa(unescape(encodeURIComponent(n.toLowerCase()))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const docUrl = n => `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/wishlists/${wid(n)}?key=${cfg.apiKey}`;
-for (let i = 1; i <= 5; i++) {
-  const d = document.createElement('div'); d.className = 'wish';
-  d.innerHTML = `<span>${i}</span><div class="wc"><input class="idea" maxlength="80" aria-label="Gift idea ${i}" placeholder="${i === 1 ? 'e.g. Wireless earbuds' : ''}"><input class="link" maxlength="500" inputmode="url" aria-label="Link for gift idea ${i} (optional)" placeholder="Link (optional)"></div>`;
-  $('wishes').appendChild(d);
+const storeName = h => {
+  h = h.replace(/^www\./, '').toLowerCase();
+  const known = [['shopee', 'Shopee'], ['shp.ee', 'Shopee'], ['tiktok', 'TikTok'], ['shein', 'Shein'], ['lazada', 'Lazada'], ['lzd.co', 'Lazada'],
+    ['amazon', 'Amazon'], ['amzn', 'Amazon'], ['temu', 'Temu'], ['carousell', 'Carousell'], ['facebook', 'Facebook'], ['fb.', 'Facebook']];
+  const k = known.find(([key]) => h.includes(key));
+  return k ? k[1] : h;
+};
+function addLinks(li, str){
+  const urls = (str || '').split(/\s+/).filter(u => /^https?:\/\//i.test(u)).slice(0, 3);
+  const names = urls.map(u => { try { return storeName(new URL(u).hostname); } catch { return 'Link'; } });
+  urls.forEach((u, i) => {
+    const total = names.filter(n => n === names[i]).length;
+    const label = total > 1 ? `${names[i]} ${names.slice(0, i + 1).filter(n => n === names[i]).length}` : names[i];
+    li.append(i ? ' · ' : ' ');
+    const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label; li.appendChild(a);
+  });
 }
+const MAX = 3;
+function renumber(){
+  const rows = [...$('wishes').querySelectorAll('.wish')];
+  rows.forEach((r, i) => {
+    r.querySelector('span').textContent = i + 1;
+    r.querySelector('.idea').setAttribute('aria-label', 'Gift idea ' + (i + 1));
+    r.querySelector('.rm').classList.toggle('hide', rows.length === 1);
+  });
+  $('addIdea').classList.toggle('hide', rows.length >= MAX);
+}
+function addRow(t = '', u = ''){
+  if ($('wishes').children.length >= MAX) return;
+  const first = $('wishes').children.length === 0;
+  const d = document.createElement('div'); d.className = 'wish';
+  d.innerHTML = `<span></span><div class="wc"><input class="idea" maxlength="80" placeholder="${first ? 'e.g. Wireless earbuds' : ''}"><input class="link" maxlength="500" inputmode="url" aria-label="Link/s (optional)" placeholder="Link/s (optional)"></div><button type="button" class="rm" aria-label="Remove this idea">✕</button>`;
+  d.querySelector('.idea').value = t; d.querySelector('.link').value = u;
+  d.querySelector('.rm').onclick = () => { d.remove(); renumber(); };
+  $('wishes').appendChild(d); renumber();
+}
+function setRows(list){ $('wishes').innerHTML = ''; (list.length ? list : [['', '']]).forEach(([t, u]) => addRow(t, u)); }
+$('addIdea').onclick = () => { addRow(); const l = $('wishes').querySelectorAll('.idea'); l[l.length - 1].focus(); };
+setRows([]);
 let me = '', mine = null, editing = false;
 try { me = localStorage.getItem('bunutanMe') || ''; } catch {}
 const showForm = () => { $('listSec').classList.add('hide'); $('form').classList.remove('hide'); $('cancel').classList.toggle('hide', !(me || editing)); };
@@ -83,7 +120,11 @@ $('make').onclick = async () => {
   const fixUrl = u => { if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { const x = new URL(u); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x.href : null; } catch { return null; } };
   if (!n) return $('err').textContent = 'Enter your name.';
   if (!rows.length) return $('err').textContent = 'Add at least one gift idea.';
-  for (const r of rows) { const f = fixUrl(r.u); if (f === null || f.length > 500) return $('err').textContent = `The link for "${r.t}" doesn’t look right. Check it or leave it blank.`; r.u = f; }
+  for (const r of rows) {
+    const parts = r.u.split(/[\s,]+/).filter(Boolean), fixed = parts.map(fixUrl);
+    if (parts.length > 3 || fixed.some(f => f === null)) return $('err').textContent = `The link for "${r.t}" doesn’t look right. Use up to 3 links, separated by a space.`;
+    r.u = fixed.join(' ');
+  }
   if (!cfg.projectId || !cfg.apiKey) return $('err').textContent = 'Saving is not set up yet. Ask the organizer to finish the setup.';
   $('err').textContent = ''; $('make').disabled = true; $('make').textContent = 'Saving…';
   try {
@@ -119,7 +160,7 @@ async function loadAll(){
       const ul = document.createElement('ul');
       wl.forEach((t, i) => {
         const li = document.createElement('li'); li.textContent = t;
-        if (ls[i] && /^https?:\/\//i.test(ls[i])) { li.append(' '); const a = document.createElement('a'); a.href = ls[i]; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'View link'; li.appendChild(a); }
+        addLinks(li, ls[i]);
         ul.appendChild(li);
       });
       card.append(h, ul);
@@ -134,13 +175,13 @@ async function loadAll(){
 function editCard(c){
   editing = true;
   $('name').value = c.name; $('name').readOnly = true; $('notes').value = c.x;
-  [...$('wishes').querySelectorAll('.wish')].forEach((r, i) => { r.querySelector('.idea').value = c.wl[i] || ''; r.querySelector('.link').value = c.ls[i] || ''; });
+  setRows(c.wl.map((t, i) => [t, c.ls[i] || '']));
   $('err').textContent = ''; showForm();
 }
 $('cancel').onclick = () => { editing = false; $('name').readOnly = false; showList(); };
 $('other').onclick = () => {
   me = ''; editing = false; $('name').readOnly = false; try { localStorage.removeItem('bunutanMe'); } catch {}
-  $('name').value = ''; $('notes').value = ''; $('wishes').querySelectorAll('input').forEach(el => el.value = '');
+  $('name').value = ''; $('notes').value = ''; setRows([]);
   $('saved').textContent = ''; showForm();
 };
 if (me) { showList(); loadAll(); }
