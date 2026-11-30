@@ -28,7 +28,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .err{color:#b3172d;font-weight:700;min-height:1.4em;margin:8px 0 0}
 .hide{display:none}
 .mine{outline:3px solid var(--gold)}
-.mine button{margin-top:10px;padding:8px 16px;background:var(--gold);color:var(--ink)}
+.who button{margin-top:10px;padding:8px 16px;background:var(--gold);color:var(--ink)}
 .linkbtn{background:none;color:var(--gold);padding:0;text-decoration:underline;border-radius:0}
 .who h3{font-family:'Fraunces',serif;margin:0 0 6px}
 .who ul{margin:0;padding-left:20px}
@@ -69,9 +69,9 @@ for (let i = 1; i <= 5; i++) {
   d.innerHTML = `<span>${i}</span><input maxlength="80" aria-label="Gift idea ${i}" placeholder="${i === 1 ? 'e.g. Wireless earbuds' : ''}">`;
   $('wishes').appendChild(d);
 }
-let me = '', mine = null;
+let me = '', mine = null, editing = false;
 try { me = localStorage.getItem('bunutanMe') || ''; } catch {}
-const showForm = () => { $('listSec').classList.add('hide'); $('form').classList.remove('hide'); $('cancel').classList.toggle('hide', !me); };
+const showForm = () => { $('listSec').classList.add('hide'); $('form').classList.remove('hide'); $('cancel').classList.toggle('hide', !(me || editing)); };
 const showList = () => { $('form').classList.add('hide'); $('listSec').classList.remove('hide'); };
 $('make').onclick = async () => {
   const n = $('name').value.trim().replace(/\s+/g, ' ');
@@ -85,8 +85,9 @@ $('make').onclick = async () => {
       name: {stringValue: n}, notes: {stringValue: $('notes').value.trim()},
       wishes: {arrayValue: {values: w.map(v => ({stringValue: v}))}}}})});
     if (!r.ok) throw new Error(r.status);
-    me = n; try { localStorage.setItem('bunutanMe', n); } catch {}
-    $('saved').textContent = 'Saved! Everyone can now see your wishlist.';
+    if (!editing) { me = n; try { localStorage.setItem('bunutanMe', n); } catch {} }
+    editing = false; $('name').readOnly = false;
+    $('saved').textContent = 'Saved! Everyone can now see the updated wishlist.';
     showList(); loadAll();
   } catch { $('err').textContent = 'Could not save. Check your internet and try again.'; }
   $('make').disabled = false; $('make').textContent = 'Save my wishlist';
@@ -111,23 +112,22 @@ async function loadAll(){
       wl.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
       card.append(h, ul);
       if (x) { const n = document.createElement('p'); n.textContent = 'Note: ' + x; card.appendChild(n); }
-      if (me && name.toLowerCase() === me.toLowerCase()) {
-        card.classList.add('mine'); mine = {name, wl, x};
-        const b = document.createElement('button'); b.textContent = 'Edit my wishlist'; b.onclick = editMine; card.appendChild(b);
-      }
+      if (me && name.toLowerCase() === me.toLowerCase()) card.classList.add('mine');
+      const b = document.createElement('button'); b.textContent = 'Edit wishlist';
+      b.onclick = () => editCard({name, wl, x}); card.appendChild(b);
       box.appendChild(card);
     });
   } catch { $('count').textContent = 'Could not load the wishlists. Refresh to try again.'; }
 }
-function editMine(){
-  if (!mine) return;
-  $('name').value = mine.name; $('notes').value = mine.x;
-  [...$('wishes').querySelectorAll('input')].forEach((el, i) => el.value = mine.wl[i] || '');
-  showForm();
+function editCard(c){
+  editing = true;
+  $('name').value = c.name; $('name').readOnly = true; $('notes').value = c.x;
+  [...$('wishes').querySelectorAll('input')].forEach((el, i) => el.value = c.wl[i] || '');
+  $('err').textContent = ''; showForm();
 }
-$('cancel').onclick = showList;
+$('cancel').onclick = () => { editing = false; $('name').readOnly = false; showList(); };
 $('other').onclick = () => {
-  me = ''; try { localStorage.removeItem('bunutanMe'); } catch {}
+  me = ''; editing = false; $('name').readOnly = false; try { localStorage.removeItem('bunutanMe'); } catch {}
   $('name').value = ''; $('notes').value = ''; $('wishes').querySelectorAll('input').forEach(el => el.value = '');
   $('saved').textContent = ''; showForm();
 };
