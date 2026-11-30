@@ -19,8 +19,11 @@ h2{font-family:'Fraunces',Georgia,serif;margin:0 0 .4em}
 .card{background:var(--paper);color:var(--ink);border-radius:18px;padding:20px;margin-bottom:18px}
 label{font-weight:700;display:block;margin:12px 0 4px}
 input,textarea{width:100%;font:inherit;padding:10px 12px;border:2px solid #d9c9a3;border-radius:10px;background:#fff;color:var(--ink)}
-.wish{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-.wish span{font-family:'Fraunces',serif;font-weight:800;color:var(--red);width:1.4em;text-align:center}
+.wish{display:flex;gap:8px;align-items:flex-start;margin-bottom:12px}
+.wc{flex:1;display:flex;flex-direction:column;gap:4px}
+.wc .link{font-size:.9rem;padding:6px 10px}
+.who a{color:#b3172d;font-weight:700}
+.wish span{font-family:'Fraunces',serif;font-weight:800;color:var(--red);width:1.4em;text-align:center;padding-top:8px}
 button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;cursor:pointer;background:var(--red);color:#fff}
 button.alt{background:var(--gold);color:var(--ink)}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -45,6 +48,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
     <input id="name" maxlength="40" autocomplete="name">
     <label>Gift ideas</label>
     <div id="wishes"></div>
+    <p class="hint">Links are optional. Paste a Shopee, TikTok Shop, or Shein link so your Santa gets the exact item.</p>
     <label for="notes">Sizes, favorite color, or allergies (optional)</label>
     <input id="notes" maxlength="120" placeholder="e.g. Size M, loves blue, no peanuts">
     <p class="err" id="err" role="alert"></p>
@@ -66,7 +70,7 @@ const wid = n => btoa(unescape(encodeURIComponent(n.toLowerCase()))).replace(/\+
 const docUrl = n => `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/wishlists/${wid(n)}?key=${cfg.apiKey}`;
 for (let i = 1; i <= 5; i++) {
   const d = document.createElement('div'); d.className = 'wish';
-  d.innerHTML = `<span>${i}</span><input maxlength="80" aria-label="Gift idea ${i}" placeholder="${i === 1 ? 'e.g. Wireless earbuds' : ''}">`;
+  d.innerHTML = `<span>${i}</span><div class="wc"><input class="idea" maxlength="80" aria-label="Gift idea ${i}" placeholder="${i === 1 ? 'e.g. Wireless earbuds' : ''}"><input class="link" maxlength="500" inputmode="url" aria-label="Link for gift idea ${i} (optional)" placeholder="Link (optional)"></div>`;
   $('wishes').appendChild(d);
 }
 let me = '', mine = null, editing = false;
@@ -75,15 +79,18 @@ const showForm = () => { $('listSec').classList.add('hide'); $('form').classList
 const showList = () => { $('form').classList.add('hide'); $('listSec').classList.remove('hide'); };
 $('make').onclick = async () => {
   const n = $('name').value.trim().replace(/\s+/g, ' ');
-  const w = [...$('wishes').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+  const rows = [...$('wishes').querySelectorAll('.wish')].map(r => ({t: r.querySelector('.idea').value.trim(), u: r.querySelector('.link').value.trim()})).filter(r => r.t);
+  const fixUrl = u => { if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { const x = new URL(u); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x.href : null; } catch { return null; } };
   if (!n) return $('err').textContent = 'Enter your name.';
-  if (!w.length) return $('err').textContent = 'Add at least one gift idea.';
+  if (!rows.length) return $('err').textContent = 'Add at least one gift idea.';
+  for (const r of rows) { const f = fixUrl(r.u); if (f === null || f.length > 500) return $('err').textContent = `The link for "${r.t}" doesn’t look right. Check it or leave it blank.`; r.u = f; }
   if (!cfg.projectId || !cfg.apiKey) return $('err').textContent = 'Saving is not set up yet. Ask the organizer to finish the setup.';
   $('err').textContent = ''; $('make').disabled = true; $('make').textContent = 'Saving…';
   try {
     const r = await fetch(docUrl(n), {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {
       name: {stringValue: n}, notes: {stringValue: $('notes').value.trim()},
-      wishes: {arrayValue: {values: w.map(v => ({stringValue: v}))}}}})});
+      wishes: {arrayValue: {values: rows.map(r => ({stringValue: r.t}))}},
+      links: {arrayValue: {values: rows.map(r => ({stringValue: r.u}))}}}})});
     if (!r.ok) throw new Error(r.status);
     if (!editing) { me = n; try { localStorage.setItem('bunutanMe', n); } catch {} }
     editing = false; $('name').readOnly = false;
@@ -105,16 +112,21 @@ async function loadAll(){
     docs.forEach(f => {
       const name = (f.name || {}).stringValue || '';
       const wl = (((f.wishes || {}).arrayValue || {}).values || []).map(v => v.stringValue);
+      const ls = (((f.links || {}).arrayValue || {}).values || []).map(v => v.stringValue || '');
       const x = (f.notes || {}).stringValue || '';
       const card = document.createElement('div'); card.className = 'card who';
       const h = document.createElement('h3'); h.textContent = name;
       const ul = document.createElement('ul');
-      wl.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      wl.forEach((t, i) => {
+        const li = document.createElement('li'); li.textContent = t;
+        if (ls[i] && /^https?:\/\//i.test(ls[i])) { li.append(' '); const a = document.createElement('a'); a.href = ls[i]; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'View link'; li.appendChild(a); }
+        ul.appendChild(li);
+      });
       card.append(h, ul);
       if (x) { const n = document.createElement('p'); n.textContent = 'Note: ' + x; card.appendChild(n); }
       if (me && name.toLowerCase() === me.toLowerCase()) card.classList.add('mine');
       const b = document.createElement('button'); b.textContent = 'Edit wishlist';
-      b.onclick = () => editCard({name, wl, x}); card.appendChild(b);
+      b.onclick = () => editCard({name, wl, ls, x}); card.appendChild(b);
       box.appendChild(card);
     });
   } catch { $('count').textContent = 'Could not load the wishlists. Refresh to try again.'; }
@@ -122,7 +134,7 @@ async function loadAll(){
 function editCard(c){
   editing = true;
   $('name').value = c.name; $('name').readOnly = true; $('notes').value = c.x;
-  [...$('wishes').querySelectorAll('input')].forEach((el, i) => el.value = c.wl[i] || '');
+  [...$('wishes').querySelectorAll('.wish')].forEach((r, i) => { r.querySelector('.idea').value = c.wl[i] || ''; r.querySelector('.link').value = c.ls[i] || ''; });
   $('err').textContent = ''; showForm();
 }
 $('cancel').onclick = () => { editing = false; $('name').readOnly = false; showList(); };
